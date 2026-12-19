@@ -1,4 +1,5 @@
 invalid-password = Invalid password. Please try again.
+fingerprint-password-hint = Your password can be entered after the fingerprint attempt ends.
 authentication-required = Authentication Required
 cancel = Cancel
 authenticate = Authenticate

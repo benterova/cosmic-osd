@@ -50,8 +50,11 @@ pub struct State {
     responder: Option<polkit_agent_helper::Responder>,
     password: String,
     password_visible: bool,
-    message: Option<String>, // TODO show
-    password_label: String,  // TODO
+    /// Latest PAM info message, such as a fingerprint prompt.
+    info: Option<String>,
+    /// Latest PAM error message, such as a fingerprint mismatch.
+    error: Option<String>,
+    password_label: String, // TODO
     echo: bool,
     pub text_input_id: iced::id::Id,
     sensitive: bool,
@@ -61,6 +64,14 @@ pub struct State {
     msg_authenticate: String,
     msg_authentication_required: String,
     msg_invalid_password: String,
+    msg_fingerprint_password_hint: String,
+}
+
+/// Whether a PAM info message comes from a fingerprint module. pam_fprintd's
+/// prompts ("Place your finger on…", "Swipe your finger across…") all name the
+/// finger.
+fn is_fingerprint_message(message: &str) -> bool {
+    message.to_lowercase().contains("finger")
 }
 
 impl State {
@@ -88,7 +99,8 @@ impl State {
                 responder: None,
                 password: String::new(),
                 password_visible: false,
-                message: None,
+                info: None,
+                error: None,
                 password_label: String::new(),
                 echo: false,
                 text_input_id,
@@ -98,6 +110,7 @@ impl State {
                 msg_authenticate: fl!("authenticate"),
                 msg_authentication_required: fl!("authentication-required"),
                 msg_invalid_password: fl!("invalid-password"),
+                msg_fingerprint_password_hint: fl!("fingerprint-password-hint"),
             },
             cmd,
         )
@@ -133,18 +146,24 @@ impl State {
                 polkit_agent_helper::Event::Request(s, echo) => {
                     self.password_label = s;
                     self.echo = echo;
+                    // A typed prompt means any fingerprint attempt has ended.
+                    self.info = None;
+                    let cmd = widget::text_input::focus(self.text_input_id.clone());
+                    return (Some(self), cmd);
                 }
                 polkit_agent_helper::Event::ShowError(s) => {
-                    self.message = Some(s);
+                    self.error = Some(s);
                 }
-                polkit_agent_helper::Event::ShowDebug(s) => {
-                    self.message = Some(s);
+                polkit_agent_helper::Event::ShowInfo(s) => {
+                    self.info = Some(s);
                 }
                 polkit_agent_helper::Event::Complete(success) => {
                     if success {
                         return (None, self.respond(Ok(())));
                     } else {
                         self.retries += 1;
+                        self.info = None;
+                        self.error = None;
                         self.sensitive = true;
                         self.responder = None;
                         self.password.clear();
@@ -211,8 +230,33 @@ impl State {
                 authenticate_button = authenticate_button.on_press(Msg::Authenticate);
             }
         }
-        let mut right_column: Vec<cosmic::Element<_>> = vec![password_input.into()];
-        if self.retries > 0 {
+        let mut right_column: Vec<cosmic::Element<_>> = Vec::with_capacity(4);
+        if let Some(info) = &self.info {
+            if is_fingerprint_message(info) {
+                right_column.push(
+                    widget::row::with_capacity(2)
+                        .spacing(8)
+                        .align_y(iced::Alignment::Center)
+                        .push(widget::icon::from_name("auth-fingerprint-symbolic").size(24))
+                        .push(widget::text::body(info))
+                        .into(),
+                );
+                right_column
+                    .push(widget::text::caption(&self.msg_fingerprint_password_hint).into());
+            } else {
+                right_column.push(widget::text::body(info).into());
+            }
+        }
+        right_column.push(password_input.into());
+        if let Some(error) = &self.error {
+            right_column.push(
+                widget::text::body(error)
+                    .class(cosmic::theme::Text::Color(iced::Color::from_rgb(
+                        1.0, 0.0, 0.0,
+                    )))
+                    .into(),
+            );
+        } else if self.retries > 0 {
             right_column.push(
                 widget::text::body(&self.msg_invalid_password)
                     .class(cosmic::theme::Text::Color(iced::Color::from_rgb(
@@ -256,5 +300,22 @@ impl State {
             polkit_agent_helper::subscription(&self.params.pw_name, &self.params.cookie)
                 .map(Msg::Agent),
         ])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_fingerprint_message;
+
+    #[test]
+    fn detects_fprintd_prompts() {
+        assert!(is_fingerprint_message(
+            "Place your finger on the fingerprint reader"
+        ));
+        assert!(is_fingerprint_message(
+            "Swipe your right index finger across Goodix MOC Fingerprint Sensor"
+        ));
+        assert!(!is_fingerprint_message("Password:"));
+        assert!(!is_fingerprint_message("Your account is about to expire"));
     }
 }

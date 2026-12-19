@@ -20,7 +20,8 @@ pub enum Event {
     Responder(Responder),
     Request(String, bool),
     ShowError(String),
-    ShowDebug(String),
+    /// PAM_TEXT_INFO, such as pam_fprintd's "Place your finger on the reader".
+    ShowInfo(String),
     Complete(bool),
 }
 
@@ -262,7 +263,7 @@ fn event(line: &str) -> Result<Event, &str> {
         "PAM_PROMPT_ECHO_OFF" => Event::Request(rest.to_string(), false),
         "PAM_PROMPT_ECHO_ON" => Event::Request(rest.to_string(), true),
         "PAM_ERROR_MSG" => Event::ShowError(rest.to_string()),
-        "PAM_TEXT_INFO" => Event::ShowDebug(rest.to_string()),
+        "PAM_TEXT_INFO" => Event::ShowInfo(rest.to_string()),
         "SUCCESS" => Event::Complete(true),
         "FAILURE" => Event::Complete(false),
         unknown_prefix => {
