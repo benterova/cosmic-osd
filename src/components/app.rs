@@ -3,7 +3,7 @@ use crate::components::{osd_indicator, polkit_dialog};
 use crate::cosmic_session::CosmicSessionProxy;
 use crate::fl;
 use crate::session_manager::SessionManagerProxy;
-use crate::subscriptions::{dbus, keyboard_layout, polkit_agent};
+use crate::subscriptions::{dbus, keyboard_layout, polkit_agent, tablet_shade};
 use clap::Parser;
 use cosmic::app::{CosmicFlags, Task};
 use cosmic::cctk::sctk::shell::wlr_layer;
@@ -224,6 +224,7 @@ pub enum Msg {
     OutputRemoved(WlOutput),
     CompConfig(Box<CosmicCompConfig>),
     KeyboardLayout(keyboard_layout::Event),
+    TabletShade(bool),
 }
 
 enum Surface {
@@ -259,6 +260,8 @@ pub(crate) struct App {
     keyboard_layout_group: Option<usize>,
     have_sink_volume: bool,
     have_source_volume: bool,
+    /// The tablet shade is on screen. It shows and plays volume changes itself.
+    tablet_shade: bool,
 }
 
 impl App {
@@ -295,6 +298,9 @@ impl App {
     }
 
     fn create_indicator(&mut self, params: osd_indicator::Params) -> cosmic::app::Task<Msg> {
+        if self.tablet_shade {
+            return Task::none();
+        }
         if let Some((_id, state)) = &mut self.indicator {
             state
                 .replace_params(params)
@@ -615,6 +621,7 @@ impl cosmic::Application for App {
             keyboard_layout_group: None,
             have_sink_volume: false,
             have_source_volume: false,
+            tablet_shade: false,
         };
         let t = app.create_dummy_layer_surface();
         (app, t)
@@ -808,8 +815,9 @@ impl cosmic::Application for App {
                         // Don't notify the first time we receive volume
                         if self.have_sink_volume {
                             let now = Instant::now();
-                            if now.duration_since(self.sink_last_playback)
-                                > Duration::from_millis(125)
+                            if !self.tablet_shade
+                                && now.duration_since(self.sink_last_playback)
+                                    > Duration::from_millis(125)
                             {
                                 self.sink_last_playback = now;
                                 pipewire::play_audio_volume_change();
@@ -828,6 +836,10 @@ impl cosmic::Application for App {
                         Task::none()
                     }
                 }
+            }
+            Msg::TabletShade(open) => {
+                self.tablet_shade = open;
+                Task::none()
             }
             Msg::AirplaneMode(state) => {
                 if self.airplane_mode.is_none() {
@@ -1272,6 +1284,7 @@ impl cosmic::Application for App {
         }
 
         if let Some(connection) = self.connection.clone() {
+            subscriptions.push(tablet_shade::subscription(connection.clone()).map(Msg::TabletShade));
             subscriptions.push(settings_daemon::subscription(connection).map(Msg::SettingsDaemon));
         }
 
