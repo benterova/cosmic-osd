@@ -70,3 +70,7 @@ git = "https://github.com/pop-os/cosmic-settings"
 lto = "thin"
 opt-level = 3
 panic = "abort"
+
+# Fixed version of 1.7.0, whose threads can get stuck and keep waking up
+[patch.crates-io]
+blocking = { git = "https://github.com/benterova/blocking", rev = "879a04b9709a5347dd528cf2d51caab6dcbfd24a" }
