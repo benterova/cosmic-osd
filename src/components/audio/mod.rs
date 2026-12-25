@@ -44,6 +44,9 @@ pub async fn subscribe<T>(
                 }
             }
         }
+
+        // The call failed or the stream ended. Wait before connecting again.
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
     }
 }
 
