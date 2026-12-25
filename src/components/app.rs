@@ -1432,7 +1432,7 @@ impl cosmic::Application for App {
                         text::body(fl!("confirm", HashMap::from_iter(vec![("action", action)])))
                             .into(),
                         142.0,
-                        32.0,
+                        48.0,
                     ))
                     .padding([0, cosmic_theme.space_s()])
                     .id(CONFIRM_ID.clone())
@@ -1443,7 +1443,7 @@ impl cosmic::Application for App {
                     button::custom(min_width_and_height(
                         text::body(fl!("cancel")).into(),
                         142.0,
-                        32.0,
+                        48.0,
                     ))
                     .padding([0, cosmic_theme.space_s()])
                     .class(theme::Button::Standard)
