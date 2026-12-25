@@ -48,7 +48,6 @@ use std::rc::Rc;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
-use xkb_data::KeyboardLayout;
 use zbus::Connection;
 
 // Type alias for Wayland output. Matches what's used in SctkLayerSurfaceSettings
@@ -254,7 +253,6 @@ pub(crate) struct App {
     identifiers_dismissed: bool,
     dummy_id: Option<window::Id>,
     margin: IcedMargin,
-    layouts: Vec<KeyboardLayout>,
     active_layouts: Vec<ActiveLayout>,
     wayland_connection: Option<wayland_client::Connection>,
     keyboard_layout_group: Option<usize>,
@@ -529,6 +527,19 @@ impl App {
     fn update_xkb(&self, xkb: &XkbConfig) -> Vec<ActiveLayout> {
         let mut active_layouts = Vec::new();
 
+        // The names are only shown when switching layouts, so with a single layout the XKB
+        // database is not needed. With more, it is read here and dropped again.
+        if !xkb.layout.contains(',') {
+            return active_layouts;
+        }
+        let known_layouts = match xkb_data::all_keyboard_layouts() {
+            Ok(layouts) => layouts.layout_list.layout,
+            Err(why) => {
+                log::error!("could not get keyboard layouts data: {:?}", why);
+                return active_layouts;
+            }
+        };
+
         let layouts = xkb.layout.split_terminator(',');
 
         let variants = xkb
@@ -537,7 +548,7 @@ impl App {
             .chain(std::iter::repeat(""));
 
         'outer: for (layout, variant) in layouts.zip(variants) {
-            for xkb_layout in &self.layouts {
+            for xkb_layout in &known_layouts {
                 if layout != xkb_layout.name() {
                     continue;
                 }
@@ -586,13 +597,6 @@ impl cosmic::Application for App {
 
     fn init(mut core: cosmic::app::Core, _flags: Args) -> (Self, cosmic::app::Task<Msg>) {
         core.set_app_type(AppType::System);
-        let layouts = match xkb_data::all_keyboard_layouts() {
-            Ok(layouts) => layouts.layout_list.layout,
-            Err(why) => {
-                log::error!("could not get keyboard layouts data: {:?}", why);
-                Vec::new()
-            }
-        };
         let mut app = Self {
             core,
             connection: None,
@@ -615,7 +619,6 @@ impl cosmic::Application for App {
             identifiers_dismissed: false,
             dummy_id: None,
             margin: IcedMargin::default(),
-            layouts,
             active_layouts: Vec::new(),
             wayland_connection: None,
             keyboard_layout_group: None,
